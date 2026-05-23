@@ -7,7 +7,6 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Category;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Carbon\Carbon;
 
@@ -15,29 +14,46 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        // Stats
-        $totalRevenue = Order::where('status', 'completed')->sum('total_price');
-        $totalOrders = Order::where('status', 'completed')->count();
-        $pendingOrders = Order::where('status', 'pending')->count();
+        $startDate = Carbon::now()->subDays(29)->format('Y-m-d');
+        $endDate = Carbon::now()->format('Y-m-d');
+
+        $orderQuery = Order::whereBetween('created_at', [
+            Carbon::parse($startDate)->startOfDay(),
+            Carbon::parse($endDate)->endOfDay()
+        ]);
+
+        $totalRevenue = (clone $orderQuery)->where('status', 'completed')->sum('total_price');
+        $totalOrders = (clone $orderQuery)->count();
+        $pendingOrders = (clone $orderQuery)->where('status', 'pending')->count();
         $totalCustomers = User::where('role', 'customer')->count();
-        $totalStock = Product::sum('stock');
-        $activeProducts = Product::where('is_active', true)->count();
+        
+        $productQuery = Product::query();
+        $totalStock = (clone $productQuery)->sum('stock');
+        $activeProducts = (clone $productQuery)->where('is_active', true)->count();
         $avgSales = $totalOrders > 0 ? $totalRevenue / $totalOrders : 0;
 
-        // Sales Chart Data (Last 30 Days)
+        // Sales Chart Date Series
         $salesData = collect();
         $salesLabels = collect();
-        for ($i = 29; $i >= 0; $i--) {
-            $date = Carbon::now()->subDays($i);
-            $salesLabels->push($date->format('d M'));
-            $count = Order::where('status', 'completed')
+        
+        $start = Carbon::parse($startDate);
+        $end = Carbon::parse($endDate);
+        if ($start->diffInDays($end) > 60) {
+            $start = $end->copy()->subDays(60); 
+        }
+
+        for ($date = $start->copy(); $date->lte($end); $date->addDay()) {
+            $salesLabels->push($date->format('d M y'));
+            $count = (clone $orderQuery)
+                ->where('status', 'completed')
                 ->whereDate('created_at', $date)
                 ->count();
             $salesData->push($count);
         }
 
-        // Category Chart Data
-        $categoryData = Category::withCount('products')->get();
+        // Category Chart
+        $categoryDataQuery = Category::withCount('products');
+        $categoryData = $categoryDataQuery->get();
 
         return Inertia::render('Admin/Dashboard', [
             'stats' => [

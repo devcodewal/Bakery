@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Head, useForm, Link, router } from '@inertiajs/react';
+import { Head, useForm, Link } from '@inertiajs/react';
 import Layout from '@/Layouts/Layout';
 import axios from 'axios';
 import { ChevronRightIcon, XMarkIcon, MapPinIcon, PencilIcon, PlusIcon, CheckCircleIcon, TagIcon } from '@heroicons/react/24/outline';
@@ -11,23 +11,19 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
     const [shippingOptions, setShippingOptions] = useState([]);
     const [selectedShipping, setSelectedShipping] = useState(null);
     const [grandTotal, setGrandTotal] = useState(subtotal);
-    // Modals State
     const [isShippingModalOpen, setIsShippingModalOpen] = useState(false);
     const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
-    // Address Modal View State: 'LIST' or 'FORM'
     const [addressModalView, setAddressModalView] = useState('LIST');
 
     const [toast, setToast] = useState(null);
 
-    // Promo State
     const [promoCode, setPromoCode] = useState('');
     const [promoLoading, setPromoLoading] = useState(false);
     const [appliedPromo, setAppliedPromo] = useState(null);
     const [promoDiscount, setPromoDiscount] = useState(0);
     const [promoError, setPromoError] = useState('');
 
-    // Initial Form Data
     const { data, setData, post, processing, errors } = useForm({
         name: user?.name || '',
         phone: user?.phone || '',
@@ -39,9 +35,9 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         payment_method: '',
         notes: '',
         cart_item_ids: cartItems.map(item => item.id),
+        promo_code: '',
     });
 
-    // New Address Form Data
     const { data: newAddress, setData: setNewAddress, post: postAddress, processing: processingAddress, errors: addressErrors, reset: resetAddress } = useForm({
         label: 'Rumah',
         recipient_name: user?.name || '',
@@ -55,17 +51,12 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         is_primary: false
     });
 
-    // Check if address is complete (Relaxed check: Main requirement is Area ID for shipping)
-    // We treat it as complete if area_id is set. Name/Phone/Address will be validated on submit.
     const isAddressComplete = !!data.area_id;
 
-    // Auto-select primary address on load
     useEffect(() => {
         if (userAddresses.length > 0 && !data.area_id) {
-            // Only select addresses that have a valid area_id (Biteship requirement)
             const validAddresses = userAddresses.filter(a => a.area_id);
             if (validAddresses.length > 0) {
-                // Prefer primary, otherwise newest (first in list due to Controller sort)
                 const primary = validAddresses.find(a => a.is_primary) || validAddresses[0];
                 selectAddress(primary);
             }
@@ -73,7 +64,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
     }, [userAddresses]);
 
 
-    // Search Area Debounce
     useEffect(() => {
         const delayDebounceFn = setTimeout(() => {
             if (searchQuery.length >= 3) {
@@ -86,13 +76,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         return () => clearTimeout(delayDebounceFn);
     }, [searchQuery]);
 
-    // Update Grand Total (including promo discount)
     useEffect(() => {
         const total = subtotal + (data.shipping_cost || 0) - promoDiscount;
         setGrandTotal(Math.max(0, total));
     }, [subtotal, data.shipping_cost, promoDiscount]);
 
-    // Toast Timer
     useEffect(() => {
         if (toast) {
             const timer = setTimeout(() => setToast(null), 3000);
@@ -100,13 +88,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         }
     }, [toast]);
 
-    // Flash Message Toast
     useEffect(() => {
         if (flash?.success) showToast(flash.success, 'success');
         if (flash?.error) showToast(flash.error, 'error');
     }, [flash]);
 
-    // Handle Snap Token
     useEffect(() => {
         if (flash?.snap_token && window.snap) {
             window.snap.pay(flash.snap_token, {
@@ -129,7 +115,7 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
             province: area.administrative_division_level_1_name || area.admin_division_level_1_name,
             city: area.administrative_division_level_2_name || area.admin_division_level_2_name,
             district: area.name,
-            postal_code: String(area.postal_code), // Force string
+            postal_code: String(area.postal_code),
         }));
         setSearchQuery(area.name);
         setAreas([]);
@@ -141,7 +127,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
             onSuccess: () => {
                 resetAddress();
                 setAddressModalView('LIST');
-                // Force re-selection by clearing current area_id
                 setData(d => ({ ...d, area_id: '' }));
                 setSearchQuery('');
                 showToast("Alamat baru berhasil disimpan.", 'success');
@@ -151,13 +136,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
     };
 
     const selectAddress = (addr) => {
-        console.log("Selecting address:", addr);
         if (!addr.area_id) {
             alert("Alamat ini tidak memiliki data wilayah yang lengkap. Mohon buat alamat baru.");
             return;
         }
 
-        // Construct full string for display
         const fullAddr = `${addr.address_line}, ${addr.district}, ${addr.city}, ${addr.province}, ${addr.postal_code}`;
 
         setData(values => ({
@@ -166,22 +149,23 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
             phone: addr.recipient_phone,
             address: fullAddr,
             area_id: addr.area_id,
-            area_name: addr.district // Approximate for display
+            area_name: addr.district
         }));
 
-        // Reset shipping
         setShippingOptions([]);
         setSelectedShipping(null);
         setData('shipping_cost', 0);
         setData('courier', '');
 
-        // Fetch shipping options
-        axios.post(route('checkout.shipping'), { area_id: addr.area_id })
+        axios.post(route('checkout.shipping'), {
+            area_id: addr.area_id,
+            cart_item_ids: data.cart_item_ids,
+        })
             .then(response => {
                 setShippingOptions(response.data);
                 showToast("Lokasi pengiriman diperbarui.", 'success');
             })
-            .catch(error => {
+            .catch(() => {
                 showToast("Gagal cek wilayah pengiriman.", 'error');
             });
 
@@ -202,19 +186,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         if (!isAddressComplete) return showToast("Mohon lengkapi Alamat Pengiriman.", 'error');
         if (!data.courier) return showToast("Mohon pilih Kurir Pengiriman.", 'error');
 
-        // Include promo data in form
-        const submitData = {
-            ...data,
-            promo_code: appliedPromo?.code || '',
-            discount_amount: promoDiscount,
-        };
-
         post(route('checkout.store'), {
-            data: submitData,
+            preserveScroll: true,
         });
     };
 
-    // Apply Promo Code
     const applyPromo = async () => {
         if (!promoCode.trim()) {
             setPromoError('Masukkan kode promo');
@@ -234,27 +210,30 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
             if (response.data.valid) {
                 setAppliedPromo(response.data.promo);
                 setPromoDiscount(Math.round(response.data.discount));
+                setData('promo_code', response.data.promo.code);
                 showToast(response.data.message, 'success');
             } else {
                 setPromoError(response.data.message);
                 setAppliedPromo(null);
                 setPromoDiscount(0);
+                setData('promo_code', '');
             }
         } catch (error) {
             setPromoError('Gagal memvalidasi promo');
             setAppliedPromo(null);
             setPromoDiscount(0);
+            setData('promo_code', '');
         } finally {
             setPromoLoading(false);
         }
     };
 
-    // Remove Promo
     const removePromo = () => {
         setAppliedPromo(null);
         setPromoDiscount(0);
         setPromoCode('');
         setPromoError('');
+        setData('promo_code', '');
     };
 
     const openAddressModal = () => {
@@ -262,12 +241,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
         setIsAddressModalOpen(true);
     }
 
-    // Helper to open shipping modal checks
     const openShippingModal = () => {
         if (shippingOptions.length === 0) {
             if (!data.area_id) {
                 showToast("Mohon set Alamat & Wilayah dulu.", "error");
-                openAddressModal(); // Direct user to address modal
+                openAddressModal();
             } else {
                 showToast("Sedang memuat atau tidak ada layanan pengiriman.", "error");
             }
@@ -278,9 +256,11 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
 
     return (
         <Layout showBottomNav={false}>
-            <Head title="Checkout" />
+            <Head title="Checkout">
+                <link rel="canonical" href={window.location.href} />
+                <meta property="og:url" content={window.location.href} />
+            </Head>
 
-            {/* Toast */}
             {toast && (
                 <div className="fixed top-20 left-0 right-0 z-[60] flex justify-center animate-fade-in-down">
                     <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full shadow-lg bg-white text-gray-900 border border-gray-200">
@@ -296,7 +276,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
 
             <div className="bg-gray-100 min-h-screen pb-32 font-sans text-dark">
 
-                {/* 1. Header Sticky */}
                 <div className="bg-white sticky top-0 z-20 px-4 py-3 shadow-sm flex items-center gap-4">
                     <Link href="/keranjang" className="text-dark hover:text-primary">
                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
@@ -306,11 +285,8 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
 
                 <form onSubmit={handleSubmit}>
 
-                    {/* 2. Address - Shopee Style with Bronze Stripe */}
                     <div className="bg-white mt-3 relative overflow-hidden group cursor-pointer" onClick={openAddressModal}>
-                        <div className="absolute top-0 left-0 right-0 h-1 bg-[repeating-linear-gradient(45deg,#374151,#374151_10px,#ffffff_10px,#ffffff_20px,#1a1a1a_20px,#1a1a1a_30px,#ffffff_30px,#ffffff_40px)] opacity-60"></div>
-
-                        <div className="p-4 pt-5">
+                        <div className="p-4">
                             <div className="flex items-start gap-3">
                                 <MapPinIcon className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
                                 <div className="flex-1">
@@ -351,7 +327,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                         </div>
                     </div>
 
-                    {/* 3. Products */}
                     <div className="bg-white mt-3">
                         <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-2">
                             <span className="font-bold text-sm">Nusantara Bread Atelier</span>
@@ -373,7 +348,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                             ))}
                         </div>
 
-                        {/* 4. Shipping Option Trigger */}
                         <div className="px-4 py-4 border-t border-gray-100">
                             <div className="flex justify-between items-center mb-3">
                                 <span className="text-sm font-bold text-gray-900">Opsi Pengiriman</span>
@@ -401,7 +375,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                         </div>
                     </div>
 
-                    {/* 6. Promo Code */}
                     <div className="bg-white mt-3 px-4 py-4">
                         <div className="flex justify-between items-center mb-3">
                             <span className="text-sm font-bold text-dark flex items-center gap-2">
@@ -460,7 +433,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                         )}
                     </div>
 
-                    {/* 7. Summary */}
                     <div className="bg-white mt-3 px-4 py-4 space-y-2 pb-6">
                         <div className="flex justify-between text-xs text-gray-500">
                             <span>Subtotal Produk</span>
@@ -482,7 +454,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                         </div>
                     </div>
 
-                    {/* 7. Sticky Bottom Footer */}
                     <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-3 pb-safe shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] z-40 flex justify-end items-center gap-4">
                         <div className="text-right">
                             <p className="text-xs text-gray-500">Total Pembayaran</p>
@@ -500,7 +471,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                 </form>
             </div >
 
-            {/* ADDRESS MODAL - SHIFT BETWEEN LIST AND FORM */}
             {
                 isAddressModalOpen && (
                     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm">
@@ -508,17 +478,14 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
 
                             {addressModalView === 'LIST' ? (
                                 <>
-                                    {/* LIST HEADER */}
                                     <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center bg-white sticky top-0">
                                         <h3 className="text-lg font-bold text-dark">Pilih Alamat</h3>
                                         <button onClick={() => setIsAddressModalOpen(false)}><XMarkIcon className="w-6 h-6 text-gray-400" /></button>
                                     </div>
-                                    {/* LIST CONTENT */}
                                     <div className="flex-1 overflow-y-auto custom-scrollbar bg-gray-50">
                                         {userAddresses.length > 0 ? (
                                             <div className="divide-y divide-gray-100">
                                                 {userAddresses.map((addr) => {
-                                                    // Check validity (Has Area ID for shipping)
                                                     const isValid = !!addr.area_id;
 
                                                     return (
@@ -548,7 +515,7 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                                                 </div>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={(e) => { e.stopPropagation(); /* Logic to edit */ }}
+                                                                    onClick={(e) => { e.stopPropagation();  }}
                                                                     className="text-primary text-xs font-bold self-start mt-1"
                                                                 >
                                                                     Ubah
@@ -567,7 +534,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                             </div>
                                         )}
                                     </div>
-                                    {/* LIST FOOTER */}
                                     <div className="px-5 py-3 border-t border-gray-100 bg-white">
                                         <button
                                             onClick={() => setAddressModalView('FORM')}
@@ -580,12 +546,10 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                 </>
                             ) : (
                                 <>
-                                    {/* FORM HEADER */}
                                     <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-3 bg-white sticky top-0">
                                         <button onClick={() => setAddressModalView('LIST')}><div className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100"><ChevronRightIcon className="w-5 h-5 text-dark rotate-180" /></div></button>
                                         <h3 className="text-lg font-bold text-dark">Alamat Baru</h3>
                                     </div>
-                                    {/* FORM CONTENT */}
                                     <div className="flex-1 overflow-y-auto p-5 custom-scrollbar bg-gray-50">
                                         <div className="space-y-4">
                                             <div className="flex gap-4">
@@ -637,7 +601,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                                         className="w-full text-sm p-3 border border-gray-200 rounded focus:border-primary focus:ring-1 focus:ring-primary"
                                                         placeholder="Ketik minimal 3 huruf..."
                                                     />
-                                                    {/* Dropdown Results */}
                                                     {areas.length > 0 && (
                                                         <ul className="absolute z-20 bg-white border border-gray-200 w-full mt-1 max-h-48 overflow-y-auto shadow-xl text-sm rounded">
                                                             {areas.map(area => (
@@ -682,7 +645,6 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                             </div>
                                         </div>
                                     </div>
-                                    {/* FORM FOOTER */}
                                     <div className="px-5 py-3 border-t border-gray-100 bg-white">
                                         <button
                                             onClick={submitNewAddress}
@@ -700,10 +662,9 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                 )}
 
 
-            {/* SHIPPING OPTIONS MODAL (unchanged logic) */}
             {isShippingModalOpen && (
                 <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-lg sm:rounded-2xl rounded-t-2xl h-[70vh] flex flex-col overflow-hidden">
+                    <div className="bg-white w-full max-w-lg sm:rounded-2xl rounded-t-2xl max-h-[85vh] sm:max-h-[70vh] flex flex-col overflow-hidden">
                         <div className="px-5 py-4 border-b border-gray-100 flex justify-between items-center bg-white sticky top-0">
                             <h3 className="text-lg font-bold text-dark">Pilih Opsi Pengiriman</h3>
                             <button onClick={() => setIsShippingModalOpen(false)}><XMarkIcon className="w-6 h-6 text-gray-400" /></button>
@@ -715,24 +676,25 @@ export default function Index({ cartItems, subtotal, user, flash, userAddresses 
                                         <div
                                             key={idx}
                                             onClick={() => { handleShippingSelect(option); setIsShippingModalOpen(false); }}
-                                            className={`flex items-start justify-between p-4 rounded border cursor-pointer transition-all ${selectedShipping === option ? 'border-[#2c241b] border-2 bg-amber-50/30' : 'bg-white border-gray-200 hover:bg-gray-50'}`}
+                                            className={`flex items-center justify-between p-4 rounded-xl border cursor-pointer transition-all ${selectedShipping === option ? 'border-amber-500 border-2 bg-amber-50/50' : 'bg-white border-gray-200 hover:bg-gray-50'}`}
                                         >
                                             <div className="flex-1">
                                                 <div className="flex items-center gap-2 mb-1">
-                                                    <span className="text-sm font-bold text-dark">{option.courier_name}</span>
-                                                    <span className="text-xs bg-gray-100 text-gray-600 px-1.5 rounded">{option.courier_service_name}</span>
+                                                    <span className="text-sm font-bold text-gray-900">
+                                                        {option.courier_name}
+                                                    </span>
+                                                    <span className="text-[10px] font-bold tracking-wider uppercase bg-gray-100 text-gray-600 px-2 py-0.5 rounded-md">
+                                                        {option.courier_service_name}
+                                                    </span>
                                                 </div>
                                                 <div className="text-xs text-gray-500">Estimasi tiba: {option.duration}</div>
                                             </div>
-                                            <div className="text-sm font-bold text-[#2c241b]">Rp{new Intl.NumberFormat('id-ID').format(option.price)}</div>
-
-                                            {selectedShipping === option && (
-                                                <div className="ml-3 flex items-center justify-center h-full">
-                                                    <div className="w-5 h-5 rounded-full bg-[#2c241b] flex items-center justify-center">
-                                                        <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
-                                                    </div>
+                                            <div className="flex items-center gap-3">
+                                                <div className="text-sm font-bold text-amber-600">Rp {new Intl.NumberFormat('id-ID').format(option.price)}</div>
+                                                <div className={`w-5 h-5 rounded-full flex flex-shrink-0 items-center justify-center border transition-colors ${selectedShipping === option ? 'border-amber-500 bg-amber-500 text-white' : 'border-gray-300 text-transparent'}`}>
+                                                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
                                                 </div>
-                                            )}
+                                            </div>
                                         </div>
                                     ))}
                                 </div>

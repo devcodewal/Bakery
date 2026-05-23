@@ -33,7 +33,6 @@ class CheckoutController extends Controller
 
         $query = $cart->items()->with('product');
 
-        // Filter by specific items if provided (from Cart Selection)
         if ($request->has('items')) {
             $itemIds = explode(',', $request->input('items'));
             $query->whereIn('id', $itemIds);
@@ -71,7 +70,7 @@ class CheckoutController extends Controller
             'city' => 'required|string',
             'district' => 'required|string',
             'postal_code' => 'required|string',
-            'area_id' => 'required|string', // Biteship Area ID
+            'area_id' => 'required|string',
             'is_primary' => 'boolean'
         ]);
 
@@ -81,7 +80,6 @@ class CheckoutController extends Controller
             $user->addresses()->update(['is_primary' => false]);
         }
 
-        // Auto-set primary if it's the first address
         $isPrimary = $request->is_primary || $user->addresses()->count() === 0;
 
         $user->addresses()->create([
@@ -112,12 +110,21 @@ class CheckoutController extends Controller
 
     public function checkShipping(Request $request)
     {
+        $request->validate([
+            'area_id' => 'required',
+            'cart_item_ids' => 'nullable|array',
+        ]);
+
         $originAreaId = env('BITESHIP_ORIGIN_AREA_ID', 'IDNP9IDNC165IDND1183IDZ41357');
         $destinationAreaId = $request->area_id;
+        $cartItems = $this->selectedCartItems($request->input('cart_item_ids'));
+
+        if ($cartItems->isEmpty()) {
+            return response()->json([]);
+        }
 
         $items = [];
-        $cart = $this->getCart();
-        foreach ($cart->items as $item) {
+        foreach ($cartItems as $item) {
             $items[] = [
                 'name' => $item->product->name,
                 'description' => 'Roti',
@@ -157,25 +164,27 @@ class CheckoutController extends Controller
         try {
             DB::beginTransaction();
 
-            $query = $cart->items()->with('product');
-
-            // Filter if specific IDs are provided
             $specificIds = $request->input('cart_item_ids');
-            if (!empty($specificIds)) {
-                $query->whereIn('id', $specificIds);
-            }
-
-            $cartItems = $query->get();
+            $cartItems = $this->selectedCartItems($specificIds, true);
 
             if ($cartItems->isEmpty()) {
                 throw new \Exception('Tidak ada item yang dapat diproses.');
+            }
+
+            foreach ($cartItems as $item) {
+                if (!$item->product || !$item->product->is_active) {
+                    throw new \Exception('Produk tidak tersedia.');
+                }
+
+                if ($item->product->stock < $item->quantity) {
+                    throw new \Exception('Stok ' . $item->product->name . ' tidak mencukupi.');
+                }
             }
 
             $subtotal = $cartItems->reduce(function ($carry, $item) {
                 return $carry + ($item->product->price * $item->quantity);
             }, 0);
 
-            // Handle Promo
             $promoId = null;
             $discountAmount = 0;
 
@@ -189,7 +198,6 @@ class CheckoutController extends Controller
                         $discountAmount = $promo->calculateDiscount($subtotal, $request->shipping_cost);
                         $promoId = $promo->id;
 
-                        // Increment usage count
                         $promo->incrementUsage();
                     }
                 }
@@ -225,7 +233,6 @@ class CheckoutController extends Controller
                 $item->product->save();
             }
 
-            // Generate Midtrans Snap Token
             $order->load(['items.product', 'user']);
             $paymentDetails = $this->midtransService->createTransaction($order);
 
@@ -234,10 +241,8 @@ class CheckoutController extends Controller
             $order->payment_expired_at = now()->addDay();
             $order->save();
 
-            // Cleanup Cart: Only delete processed items
             if (!empty($specificIds)) {
                 $cart->items()->whereIn('id', $specificIds)->delete();
-                // If cart is empty now, delete container
                 if ($cart->items()->count() === 0) {
                     $cart->delete();
                 }
@@ -248,7 +253,6 @@ class CheckoutController extends Controller
 
             DB::commit();
 
-            // Send Telegram notification for new order
             try {
                 $order->load(['items.product', 'user']);
                 $telegramService = new \App\Services\TelegramService();
@@ -257,7 +261,6 @@ class CheckoutController extends Controller
                 \Illuminate\Support\Facades\Log::warning('Telegram notification failed: ' . $e->getMessage());
             }
 
-            // Send email confirmation
             try {
                 \Illuminate\Support\Facades\Mail::to($order->user->email)
                     ->send(new \App\Mail\OrderConfirmation($order));
@@ -280,31 +283,24 @@ class CheckoutController extends Controller
             abort(403);
         }
 
-        // Eager load items with product
         $order->load(['items.product']);
 
-        // If payment is already marked as paid OR order is already processing/beyond, redirect to order details
         if ($order->payment_status === 'paid' || in_array($order->status, ['processing', 'shipped', 'completed'])) {
-            // Auto-update payment status if admin manually set to processing
             if ($order->payment_status !== 'paid' && $order->status === 'processing') {
                 $order->update(['payment_status' => 'paid']);
             }
             return redirect()->route('orders.show', $order);
         }
 
-        // Check if expired
         $isExpired = $order->payment_expired_at && now()->gt($order->payment_expired_at);
 
-        // If expired and still pending, auto-cancel the order
         if ($isExpired && $order->status === 'pending' && $order->payment_status === 'unpaid') {
-            // Restore stock for each item
             foreach ($order->items as $item) {
                 $item->product->stock += $item->quantity;
                 $item->product->stock_change_reason = 'Pembayaran order ' . $order->order_number . ' kadaluarsa';
                 $item->product->save();
             }
 
-            // Update order status to cancelled
             $order->update([
                 'status' => 'cancelled',
             ]);
@@ -320,9 +316,7 @@ class CheckoutController extends Controller
 
     public function checkPaymentStatus(Order $order)
     {
-        // First check: If admin has manually set order to processing/shipped/completed
         if (in_array($order->status, ['processing', 'shipped', 'completed'])) {
-            // Auto-update payment status if needed
             if ($order->payment_status !== 'paid') {
                 $order->update(['payment_status' => 'paid']);
             }
@@ -333,7 +327,6 @@ class CheckoutController extends Controller
             ]);
         }
 
-        // Second check: Verify with Midtrans API
         try {
             $midtransStatus = $this->midtransService->checkTransactionStatus($order->order_number);
 
@@ -351,7 +344,6 @@ class CheckoutController extends Controller
                 ]);
             }
         } catch (\Exception $e) {
-            // Log error but continue
         }
 
         return response()->json([
@@ -367,5 +359,26 @@ class CheckoutController extends Controller
 
         $sessionId = Session::getId();
         return Cart::where('session_id', $sessionId)->first();
+    }
+
+    private function selectedCartItems(?array $itemIds = null, bool $lockProducts = false)
+    {
+        $cart = $this->getCart();
+
+        if (!$cart) {
+            return collect();
+        }
+
+        $query = $cart->items()->with(['product' => function ($query) use ($lockProducts) {
+            if ($lockProducts) {
+                $query->lockForUpdate();
+            }
+        }]);
+
+        if (!empty($itemIds)) {
+            $query->whereIn('id', $itemIds);
+        }
+
+        return $query->get();
     }
 }

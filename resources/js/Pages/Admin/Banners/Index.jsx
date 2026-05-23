@@ -89,9 +89,6 @@ export default function BannersIndex({ banners }) {
             onSuccess: () => {
                 closeModal();
             },
-            onError: (errors) => {
-                console.log('Errors:', errors);
-            }
         };
 
         if (editingBanner) {
@@ -141,7 +138,6 @@ export default function BannersIndex({ banners }) {
                 {banners.data && banners.data.length > 0 ? (
                     banners.data.map((banner) => (
                         <div key={banner.id} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden group">
-                            {/* Image Preview */}
                             <div className="relative aspect-[16/9] bg-gray-100 overflow-hidden">
                                 {banner.image ? (
                                     <img
@@ -154,18 +150,15 @@ export default function BannersIndex({ banners }) {
                                         <PhotoIcon className="w-16 h-16" />
                                     </div>
                                 )}
-                                {/* Status Badge */}
                                 <div className={`absolute top-3 right-3 px-2 py-1 rounded text-xs font-bold ${banner.is_active ? 'bg-green-500 text-white' : 'bg-gray-400 text-white'
                                     }`}>
                                     {banner.is_active ? 'Aktif' : 'Nonaktif'}
                                 </div>
-                                {/* Order Badge */}
                                 <div className="absolute top-3 left-3 w-8 h-8 bg-black/70 text-white rounded-full flex items-center justify-center text-sm font-bold">
                                     {banner.order}
                                 </div>
                             </div>
 
-                            {/* Content */}
                             <div className="p-4">
                                 {banner.badge && (
                                     <span className="inline-block px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs font-medium mb-2">
@@ -183,7 +176,6 @@ export default function BannersIndex({ banners }) {
                                 )}
                             </div>
 
-                            {/* Actions */}
                             <div className="p-4 pt-0 flex gap-2">
                                 <button
                                     onClick={() => toggleActive(banner)}
@@ -224,7 +216,6 @@ export default function BannersIndex({ banners }) {
                 )}
             </div>
 
-            {/* Create/Edit Modal */}
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black bg-opacity-50 overflow-y-auto">
                     <div className="bg-white rounded-xl shadow-lg w-full max-w-2xl my-8">
@@ -234,7 +225,6 @@ export default function BannersIndex({ banners }) {
                             </h3>
                         </div>
                         <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
-                            {/* Image Upload */}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-2">Gambar Banner *</label>
                                 <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-amber-500 transition cursor-pointer">
@@ -261,7 +251,6 @@ export default function BannersIndex({ banners }) {
                             </div>
 
                             <div className="grid grid-cols-2 gap-4">
-                                {/* Title */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Judul *</label>
                                     <input
@@ -274,7 +263,6 @@ export default function BannersIndex({ banners }) {
                                     {errors.title && <p className="text-red-500 text-xs mt-1">{errors.title}</p>}
                                 </div>
 
-                                {/* Subtitle */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Subjudul</label>
                                     <input
@@ -288,7 +276,6 @@ export default function BannersIndex({ banners }) {
                             </div>
 
                             <div className="grid grid-cols-2 gap-4">
-                                {/* Badge */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Badge</label>
                                     <input
@@ -300,7 +287,6 @@ export default function BannersIndex({ banners }) {
                                     />
                                 </div>
 
-                                {/* Button Text */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Teks Tombol</label>
                                     <input
@@ -313,7 +299,6 @@ export default function BannersIndex({ banners }) {
                                 </div>
                             </div>
 
-                            {/* Link URL */}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-1">Link URL</label>
                                 <input
@@ -326,7 +311,6 @@ export default function BannersIndex({ banners }) {
                             </div>
 
                             <div className="grid grid-cols-3 gap-4">
-                                {/* Order */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Urutan</label>
                                     <input
@@ -338,7 +322,6 @@ export default function BannersIndex({ banners }) {
                                     />
                                 </div>
 
-                                {/* Start Date */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Mulai</label>
                                     <input
@@ -349,7 +332,6 @@ export default function BannersIndex({ banners }) {
                                     />
                                 </div>
 
-                                {/* End Date */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Berakhir</label>
                                     <input
@@ -395,7 +377,6 @@ export default function BannersIndex({ banners }) {
                 </div>
             )}
 
-            {/* Delete Confirmation Modal */}
             {bannerToDelete && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-sm">
                     <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
